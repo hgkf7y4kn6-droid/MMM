@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Text, DateTime, Float, Boolean, Date, Integer, LargeBinary
+from sqlalchemy import Column, String, Text, DateTime, Float, Boolean, Date, Integer, LargeBinary, UniqueConstraint
 from sqlalchemy.sql import func
 from database import Base
 
@@ -242,3 +242,24 @@ class ImportJob(Base):
     notes = Column(Text, nullable=True)                     # JSON list of strings
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     finished_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AppAccount(Base):
+    """The caller's KaventaFi account, linked to their shared Riches Digital Ventures identity.
+
+    Identity (sign-in, email, password) lives in Clerk and is shared with the company's other apps;
+    this row is the app-scoped account on top of it. Closing it (Settings > Delete KaventaFi account)
+    deletes the app's data and leaves the identity alone, so the same sign-in keeps working in
+    Riches Analytics. Signing in to KaventaFi again opens a fresh account.
+
+    One account per identity for now; personal/business profiles would drop the unique constraint
+    and add an active-account id to requests (see docs/IDENTITY.md)."""
+    __tablename__ = "app_accounts"
+    __table_args__ = (UniqueConstraint("identity_id", "app", name="uq_app_accounts_identity_app"),)
+
+    id = Column(String, primary_key=True)
+    identity_id = Column(String, index=True, nullable=False)    # the Clerk user id (JWT `sub`)
+    app = Column(String, nullable=False, default="kaventafi")
+    status = Column(String, nullable=False, default="active")   # active | closed
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    closed_at = Column(DateTime(timezone=True), nullable=True)

@@ -114,6 +114,11 @@ export const api = {
   exportMyData: () => request<Record<string, unknown>>("/api/me/export"),
   deleteMyData: () =>
     request<{ deleted: Record<string, number>; note: string | null; bank_link_revoked: boolean | null }>("/api/me", { method: "DELETE" }),
+  /** Deletes the KaventaFi account and all its data; the shared sign-in keeps working in other apps. */
+  deleteAccount: () =>
+    request<{ closed: boolean; note: string | null; store_subscription_active: boolean }>("/api/me/account", {
+      method: "DELETE",
+    }),
   checkout: (returnUrl: string) =>
     request<{ url: string }>("/api/billing/checkout", {
       method: "POST",
