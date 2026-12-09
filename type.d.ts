@@ -447,6 +447,8 @@ declare global {
 
   type MeResponse = {
     user_id: string;
+    /** The KaventaFi account on top of the shared Riches Digital Ventures sign-in. */
+    account: { id: string; app: string; status: "active" | "closed"; created_at: string | null };
     entitlement: Entitlement;
     pricing: { display: string | null; web_checkout: boolean; in_app_purchase: boolean };
     features: { free: Record<string, string>; pro: Record<string, string> };

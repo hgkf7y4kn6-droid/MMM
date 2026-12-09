@@ -148,6 +148,18 @@ def stripe_portal_url(customer_id: str, return_url: str) -> str:
     return resp.json()["url"]
 
 
+def stripe_cancel_now(subscription_id: str) -> None:
+    """Cancels a Stripe subscription immediately (account closure). Raises on failure."""
+    secret = os.environ.get("STRIPE_SECRET_KEY")
+    if not secret:
+        log.error("can't cancel a Stripe subscription without STRIPE_SECRET_KEY")
+        raise BillingNotConfigured("Billing isn't available right now.")
+    resp = httpx.delete(f"{STRIPE_API}/subscriptions/{subscription_id}", auth=(secret, ""), timeout=20)
+    if resp.status_code == 404:
+        return                                   # already gone at Stripe
+    resp.raise_for_status()
+
+
 # -------------------------------------------------------------- RevenueCat
 REVENUECAT_STATUS = {"INITIAL_PURCHASE": "active", "RENEWAL": "active", "UNCANCELLATION": "active",
                      "PRODUCT_CHANGE": "active", "CANCELLATION": "canceled", "EXPIRATION": "expired",

@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+import uuid
 from datetime import datetime, timezone
 
 import httpx
@@ -22,7 +23,7 @@ from auth import User, current_user
 from crypto import decrypt
 from database import get_db
 from entitlements import FREE_FEATURES, PRO_FEATURES, resolve
-from models import (Account, Holding, BillingEvent, ImportJob, InvestmentTransaction, ManualDividend, ManualHolding,
+from models import (Account, AppAccount, Holding, BillingEvent, ImportJob, InvestmentTransaction, ManualDividend, ManualHolding,
                     PlaidItem, Subscription, TrackedSubscription, Transaction, TransferEvent)
 
 log = logging.getLogger("account")
@@ -39,10 +40,32 @@ def _row(obj) -> dict:
     return out
 
 
+APP = "kaventafi"
+
+
+def ensure_app_account(db: Session, identity_id: str) -> AppAccount:
+    """The caller's KaventaFi account, opened on first use (and reopened, empty, after a closure)."""
+    acct = db.query(AppAccount).filter_by(identity_id=identity_id, app=APP).one_or_none()
+    if acct is None:
+        acct = AppAccount(id=str(uuid.uuid4()), identity_id=identity_id, app=APP, status="active")
+        db.add(acct)
+        db.commit()
+    elif acct.status != "active":
+        acct.status, acct.closed_at, acct.created_at = "active", None, datetime.now(timezone.utc)
+        db.commit()
+    return acct
+
+
+def _account_dict(acct: AppAccount) -> dict:
+    return {"id": acct.id, "app": acct.app, "status": acct.status,
+            "created_at": acct.created_at.isoformat() if acct.created_at else None}
+
+
 @router.get("/me")
 async def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    acct = ensure_app_account(db, user.id)
     ent = resolve(user, db)
-    return {"user_id": user.id, "entitlement": ent.to_dict(),
+    return {"user_id": user.id, "account": _account_dict(acct), "entitlement": ent.to_dict(),
             "pricing": {"display": os.environ.get("PRO_PRICE_DISPLAY") or None,
                         "web_checkout": bool(os.environ.get("STRIPE_SECRET_KEY") and os.environ.get("STRIPE_PRICE_ID")),
                         "in_app_purchase": bool(os.environ.get("REVENUECAT_WEBHOOK_AUTH"))},
@@ -64,40 +87,83 @@ async def export(user: User = Depends(current_user), db: Session = Depends(get_d
             "subscription": _row(sub) if sub else None}
 
 
-@router.delete("/me")
-async def delete_account(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    """Deletes the caller's stored financial data, tracked subscriptions and linked-account credential
-    (revoking the bank link at Plaid first; if Plaid can't be reached nothing is deleted).
-    The billing record is kept only as long as an active paid subscription
-    needs it to be honored (cancel first to remove it); events are anonymized."""
+async def _revoke_bank_link(user: User, db: Session) -> bool | None:
+    """Revokes the bank credential at Plaid *before* it is forgotten: once the row is gone the token
+    can't be revoked, and it would stay live there. Raises 502 (nothing deleted) if Plaid refuses."""
     item = db.get(PlaidItem, user.id)
-    bank_revoked = None
-    if item is not None:
-        # Revoke the bank credential at Plaid *before* forgetting it: once the row is
-        # gone the token can't be revoked, and it would stay live there.
-        try:
-            token = decrypt(item.access_token_encrypted)
-        except Exception:
-            token = None
-            log.error("couldn't decrypt the Plaid token for user %s; delete the item in Plaid's dashboard (%s)",
-                      user.id, item.item_id)
-        if token is not None:
-            bank_revoked = await run_in_threadpool(plaid_service.revoke_item, token)
-            if not bank_revoked:
-                raise HTTPException(status_code=502, detail="We couldn't disconnect your bank with Plaid, so "
-                                    "nothing was deleted. Please try again in a few minutes.")
+    if item is None:
+        return None
+    try:
+        token = decrypt(item.access_token_encrypted)
+    except Exception:
+        log.error("couldn't decrypt the Plaid token for user %s; delete the item in Plaid's dashboard (%s)",
+                  user.id, item.item_id)
+        return None
+    if not await run_in_threadpool(plaid_service.revoke_item, token):
+        raise HTTPException(status_code=502, detail="We couldn't disconnect your bank with Plaid, so "
+                            "nothing was deleted. Please try again in a few minutes.")
+    return True
+
+
+def _delete_rows(user: User, db: Session) -> dict:
     counts = {}
     for model in (Transaction, InvestmentTransaction, Holding, Account, TransferEvent, PlaidItem, TrackedSubscription,
                   ManualHolding, ManualDividend, ImportJob):
         counts[model.__tablename__] = db.query(model).filter(model.user_id == user.id).delete()
+    db.query(BillingEvent).filter(BillingEvent.user_id == user.id).update({"user_id": None})
+    return counts
+
+
+@router.delete("/me")
+async def delete_data(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Deletes the caller's stored financial data, tracked subscriptions and linked-account credential
+    (revoking the bank link at Plaid first; if Plaid can't be reached nothing is deleted).
+    The account stays open. The billing record is kept only as long as an active paid subscription
+    needs it to be honored (cancel first to remove it); events are anonymized."""
+    bank_revoked = await _revoke_bank_link(user, db)
+    counts = _delete_rows(user, db)
     sub = db.get(Subscription, user.id)
     kept_subscription = bool(sub and resolve(user, db).status in ("active", "trialing", "grace"))
     if sub and not kept_subscription:
         db.delete(sub)
-    db.query(BillingEvent).filter(BillingEvent.user_id == user.id).update({"user_id": None})
     db.commit()
     return {"deleted": counts, "bank_link_revoked": bank_revoked, "subscription_kept": kept_subscription,
             "note": "Cancel your subscription in Manage billing to remove it too." if kept_subscription else None}
+
+
+@router.delete("/me/account")
+async def close_account(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Deletes the caller's KaventaFi account (App Store 5.1.1(v), Google Play account deletion).
+
+    Everything KaventaFi stores for the caller is deleted and the app account is closed. A web
+    (Stripe) subscription is canceled immediately, so it stops billing. A subscription bought through
+    the App Store or Google Play can only be canceled by the user in the store, which the response says.
+    The shared Riches Digital Ventures sign-in is not touched: it still works in the company's other
+    apps, and signing in to KaventaFi again starts a new, empty account. If Plaid or Stripe can't be
+    reached, nothing is deleted."""
+    sub = db.get(Subscription, user.id)
+    live = sub is not None and sub.status in ("active", "trialing", "past_due", "paused")
+    # External cancellations first, so a failure leaves everything as it was.
+    if live and sub.provider == "stripe" and sub.subscription_id:
+        try:
+            await run_in_threadpool(billing.stripe_cancel_now, sub.subscription_id)
+        except (billing.BillingNotConfigured, httpx.HTTPError) as exc:
+            log.warning("couldn't cancel Stripe subscription for account closure: %s", exc)
+            raise HTTPException(status_code=502, detail="We couldn't cancel your subscription, so nothing was "
+                                "deleted. Please try again in a few minutes.") from exc
+    bank_revoked = await _revoke_bank_link(user, db)
+    store_subscription = live and sub.provider == "revenuecat"
+    counts = _delete_rows(user, db)
+    if sub is not None:
+        db.delete(sub)
+    acct = db.query(AppAccount).filter_by(identity_id=user.id, app=APP).one_or_none()
+    if acct is not None:
+        acct.status, acct.closed_at = "closed", datetime.now(timezone.utc)
+    db.commit()
+    return {"closed": True, "deleted": counts, "bank_link_revoked": bank_revoked,
+            "store_subscription_active": store_subscription,
+            "note": ("Your App Store or Google Play subscription is billed by the store: cancel it in your "
+                     "device's subscription settings." if store_subscription else None)}
 
 
 # ----------------------------------------------------------------- billing

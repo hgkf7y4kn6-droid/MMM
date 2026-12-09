@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 
 import BackLink from "@/components/back-link";
 import { PRO_FEATURE_COPY } from "@/components/pro-lock";
@@ -43,6 +43,10 @@ export default function Pro() {
   const [message, setMessage] = useState<string | null>(null);
   const ent = me?.entitlement;
   const isPro = ent?.plan === "pro";
+  // App Store and Google Play require their own billing for digital subscriptions bought in the app, so the
+  // Stripe checkout and portal are offered on the web only until in-app purchase (RevenueCat) ships.
+  const webBilling = Platform.OS === "web";
+  const canCheckout = webBilling && !!me?.pricing.web_checkout;
 
   const run = async (name: string, fn: () => Promise<void>) => {
     setBusy(name);
@@ -102,20 +106,22 @@ export default function Pro() {
           </Text>
         </View>
 
-        {!isPro ? (
+        {!isPro && !webBilling ? (
+          <Text className="card-caption section-gap">Pro sign-up isn&apos;t available in the app yet.</Text>
+        ) : !isPro ? (
           <Pressable
             className="btn section-gap"
-            disabled={!!busy || !me?.pricing.web_checkout}
-            style={!me?.pricing.web_checkout ? { opacity: 0.5 } : undefined}
+            disabled={!!busy || !canCheckout}
+            style={!canCheckout ? { opacity: 0.5 } : undefined}
             onPress={() => run("checkout", async () => openUrl((await api.checkout(BILLING_RETURN_URL)).url))}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !!busy || !me?.pricing.web_checkout, busy: busy === "checkout" }}
+            accessibilityState={{ disabled: !!busy || !canCheckout, busy: busy === "checkout" }}
           >
             <Text className="btn-text">
               {busy === "checkout" ? "Opening checkout…" : me?.pricing.display ? `Upgrade · ${me.pricing.display}` : "Upgrade to Pro"}
             </Text>
           </Pressable>
-        ) : ent?.provider === "stripe" ? (
+        ) : ent?.provider === "stripe" && webBilling ? (
           <Pressable
             className="btn-outline section-gap"
             disabled={!!busy}
@@ -142,7 +148,7 @@ export default function Pro() {
         >
           <Text className="btn-outline-text">{busy === "restore" ? "Checking…" : "Restore purchase"}</Text>
         </Pressable>
-        {me && !me.pricing.web_checkout && !isPro ? (
+        {webBilling && me && !canCheckout && !isPro ? (
           <Text className="card-caption mt-3">Pro sign-ups aren&apos;t open on this server yet.</Text>
         ) : null}
         {message ? (

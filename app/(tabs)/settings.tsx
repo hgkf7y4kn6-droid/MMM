@@ -72,6 +72,24 @@ export default function Settings() {
     }
   };
 
+  const deleteAccount = async () => {
+    const ok = await confirm(
+      "Delete your KaventaFi account?",
+      "This permanently deletes your KaventaFi account and everything in it, disconnects linked accounts and cancels a web subscription. Your Riches Digital Ventures sign-in keeps working in our other apps. A subscription bought through the App Store or Google Play must be canceled in your device's settings.",
+      "Delete account",
+    );
+    if (!ok) return;
+    try {
+      const res = await api.deleteAccount();
+      if (res.note) {
+        await confirm("Account deleted", res.note, "OK");
+      }
+      await signOut();
+    } catch (e) {
+      setStatus(e instanceof ApiError ? e.message : "Deletion failed.");
+    }
+  };
+
   const doSignOut = async () => {
     if (await confirm("Sign out?", "You can sign back in any time with the same account.", "Sign out")) await signOut();
   };
@@ -91,6 +109,7 @@ export default function Settings() {
         <Text className="list-title mt-6">Your data</Text>
         <Row label="Export my data" onPress={apiConfigured() ? exportData : undefined} />
         <Row label="Delete my data" onPress={apiConfigured() ? deleteData : undefined} danger />
+        <Row label="Delete KaventaFi account" onPress={apiConfigured() ? deleteAccount : undefined} danger />
         {status ? (
           <Text className="card-caption" accessibilityLiveRegion="polite">
             {status}
