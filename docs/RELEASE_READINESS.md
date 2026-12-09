@@ -33,10 +33,10 @@ reading when a key is set.
 | # | Pri | Item | Who |
 |---|---|---|---|
 | 1 | P0 | **Bundle id and package name.** `app.json` has no `ios.bundleIdentifier` / `android.package`. They can't change after the first store upload. | Your decision |
-| 2 | P0 | **Account deletion.** Apple 5.1.1(v) and Play require deleting the account in the app. Settings deletes data only; the Clerk account is shared with Riches Analytics, so deleting it removes that sign-in too. | Your decision, then code |
-| 3 | P0 | **In-app purchase.** Pro can't be bought in the native apps. Add `react-native-purchases`, products in App Store Connect / Play Console, RevenueCat project and `REVENUECAT_WEBHOOK_AUTH`. Server side is done. Alternative: ship native as Free-only first. | Your accounts, then code |
-| 4 | P0 | **Privacy policy and terms.** None exist in the app or on the site; both stores require a URL, and a finance app gets extra scrutiny. Also App Privacy labels and Play Data safety form. | You (legal text), I can draft from the code |
-| 5 | P0 | **Clerk native app.** The production instance must list the iOS/Android apps (Clerk dashboard → Native applications) or native sign-in fails. | Production config, needs your go-ahead |
+| 2 | ~~P0~~ | **Account deletion.** Done: app-scoped accounts, Settings → Delete KaventaFi account; the shared sign-in stays (docs/IDENTITY.md). | Done |
+| 3 | P0 | **In-app purchase.** Pro can't be bought in the native apps yet. Store and RevenueCat setup steps are in docs/STORE_SETUP.md; app code follows once products exist. | Your accounts, then code |
+| 4 | P0 | **Privacy policy and terms.** Drafts in docs/legal/ (from the code); need review, the bracketed items, publishing, and links in Settings. Also App Privacy labels and Play Data safety form. | You |
+| 5 | P0 | **Clerk native app.** Register iOS/Android on the shared production instance; steps in docs/STORE_SETUP.md. | You (dashboard) |
 | 6 | P1 | API on Render **free plan** sleeps after idle (≈1 min cold start) and has no worker for OCR (needs ~1 GB RAM). Starter plan or similar before launch. | Cost decision |
 | 7 | P1 | No device runs yet: a `preview` EAS build on a real iPhone and Android phone, covering sign-in, camera/photo pick, file import, export share sheet. | Needs EAS login |
 | 8 | P1 | Store assets: screenshots (6.9" iPhone, 13" iPad since `supportsTablet` is on, Android phone), feature graphic, descriptions, support URL, age rating, financial-features declaration on Play. | You, I can prepare copy |
