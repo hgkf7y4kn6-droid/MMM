@@ -1,6 +1,10 @@
 """Which providers serve a request.
 
 MARKET_DATA_MODE   "live" (Tiingo) or "demo"; unset: live when TIINGO_API_KEY is set, else demo.
+FUNDAMENTALS_PROVIDER
+                   "tiingo" (default) or "edgar": where annual statements come from. Prices, quotes and
+                   the benchmark always come from the live price provider (Tiingo). With "edgar", set
+                   SEC_USER_AGENT ("AppName contact@example.com", the SEC's fair-access rule).
 SP500_AGGREGATES_FILE
                    JSON with licensed S&P 500 per-index-share aggregates (format below). Without it,
                    live mode shows company figures with the benchmark side marked unavailable --
@@ -23,6 +27,7 @@ from functools import lru_cache
 
 from analytics.models import BenchmarkAggregates, Provenance
 from providers.demo import DemoProvider
+from providers.edgar import EdgarProvider
 from providers.tiingo import SpyBenchmark, TiingoProvider
 
 
@@ -67,12 +72,15 @@ class Providers:
     demo: DemoProvider
     live: TiingoProvider | None
     aggregates: BenchmarkAggregates | None
+    edgar: EdgarProvider | None = None
 
     def fundamentals_for(self, symbol: str):
-        return self.demo if self.mode == "demo" or is_demo_symbol(symbol) else self.live
+        if self.mode == "demo" or is_demo_symbol(symbol):
+            return self.demo
+        return self.edgar or self.live
 
     def prices_for(self, symbol: str):
-        return self.fundamentals_for(symbol)
+        return self.demo if self.mode == "demo" or is_demo_symbol(symbol) else self.live
 
     def benchmark_for(self, symbol: str | None = None):
         if self.mode == "demo" or (symbol and is_demo_symbol(symbol)):
@@ -89,5 +97,7 @@ class Providers:
 def providers() -> Providers:
     m = mode()
     path = os.environ.get("SP500_AGGREGATES_FILE")
-    return Providers(mode=m, demo=DemoProvider(), live=TiingoProvider() if m == "live" else None,
-                     aggregates=load_aggregates(path) if path else None)
+    live = TiingoProvider() if m == "live" else None
+    edgar = EdgarProvider(quote_source=live) if live and os.environ.get("FUNDAMENTALS_PROVIDER", "").strip().lower() == "edgar" else None
+    return Providers(mode=m, demo=DemoProvider(), live=live,
+                     aggregates=load_aggregates(path) if path else None, edgar=edgar)

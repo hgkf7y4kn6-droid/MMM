@@ -53,7 +53,7 @@ async def search(q: str = Query("", max_length=40), _: User = Depends(current_us
     results = await p.demo.search(q)
     if p.mode == "live" and q.strip():
         try:
-            results = await p.live.search(q) + results
+            results = await p.fundamentals_for(q).search(q) + results
         except ProviderUnavailable:
             pass
     return {"results": results[:20], "data_mode": p.mode}
