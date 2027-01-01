@@ -160,6 +160,7 @@ Stripe directly, for a webhook that never arrived.
 |---|---|---|
 | Daily prices, splits, distributions | Tiingo EOD (`providers/tiingo.py`) | Works with `TIINGO_API_KEY`. Redistribution in a commercial app needs Tiingo's commercial license. Data is end-of-day and labeled "delayed". |
 | Annual fundamentals | Tiingo Fundamentals add-on | The adapter is written. Its **data codes are unverified against a live subscription**; check them against `/tiingo/fundamentals/definitions`. Unknown codes yield "Not available", never zero. |
+| Annual fundamentals (free alternative) | SEC EDGAR XBRL company facts (`providers/edgar.py`) | Opt-in with `FUNDAMENTALS_PROVIDER=edgar` and `SEC_USER_AGENT` (the SEC's declared-contact rule; limit 10 requests/second). Public filings, US 10-K filers only, figures as filed. Prices still need Tiingo. Not yet validated against live filings. |
 | Analyst consensus estimates | **None** | No licensed source is configured, so projected-growth rows say so. Add an `Estimates` provider (e.g. FactSet, S&P, Zacks) when one is licensed. |
 | S&P 500 aggregates (FCF and DPS per index share, ROIC) | `SP500_AGGREGATES_FILE` | **Needs a licensed dataset** (S&P DJI index data, or aggregates built from a licensed fundamentals universe point-in-time). Without it, live mode marks the benchmark unavailable. |
 | S&P 500 total return | SPY adjusted close via Tiingo | A total-return proxy, net of the 0.0945% expense ratio. Licensing the S&P 500 TR index directly would remove the tracking difference. |
